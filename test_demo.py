@@ -109,6 +109,9 @@ class FullVideoPlayer(QWidget):
         self.pause_btn = QPushButton("暂停/恢复")
         self.screenshot_btn = QPushButton("截图")
         self.convert_btn = QPushButton("格式转换")  # 新增按钮
+        self.extract_audio_btn = QPushButton("提取音频")
+        self.extract_audio_btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
+        self.extract_audio_btn.clicked.connect(self.handle_extract_audio)
 
         for btn in [self.open_btn, self.play_btn, self.pause_btn, self.screenshot_btn, self.convert_btn]:
             btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
@@ -140,6 +143,7 @@ class FullVideoPlayer(QWidget):
         control_layout.addWidget(self.pause_btn)
         control_layout.addWidget(self.screenshot_btn)
         control_layout.addWidget(self.convert_btn)
+        control_layout.addWidget(self.extract_audio_btn)
 
 
 
@@ -346,8 +350,31 @@ class FullVideoPlayer(QWidget):
             self.player.set_volume(volume)
             print(f"当前音量: {self.volume_slider.value()}%")
 
+    def handle_extract_audio(self):
+        if self.playlist.count() == 0:
+            print("没有视频可提取音频")
+            return
+        input_path = self.playlist.item(0).text()
+        # 输出文件名加上 _audio.mp3 后缀
+        output_path = input_path.rsplit('.', 1)[0] + "_audio.mp3"
+        self.extract_audio(input_path, output_path)
 
-
+    def extract_audio(self, input_path, output_path, codec="mp3"):
+        """
+        使用 FFmpeg 提取音频
+        """
+        cmd = [
+            "ffmpeg",
+            "-i", input_path,
+            "-vn",  # 不要视频流
+            "-acodec", codec,  # 音频编码器
+            output_path
+        ]
+        try:
+            subprocess.run(cmd, check=True)
+            print(f"音频已提取完成: {output_path}")
+        except subprocess.CalledProcessError as e:
+            print("音频提取失败:", e)
 
 
 if __name__ == "__main__":
