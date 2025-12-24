@@ -20,11 +20,33 @@ class FullVideoPlayer(QWidget):
 
     def __init__(self):
 
+        violet_slider_style = """
+        QSlider::groove:horizontal {
+            border: 1px solid #999999;
+            height: 8px;
+            background: #dda0dd;   /* 紫罗兰色槽 */
+            margin: 2px 0;
+        }
+        QSlider::handle:horizontal {
+            background: #ba55d3;   /* 深紫罗兰色滑块 */
+            border: 1px solid #5c5c5c;
+            width: 18px;
+            margin: -4px 0;
+            border-radius: 9px;
+        }
+        QSlider::sub-page:horizontal {
+            background: #ee82ee;   /* 浅紫罗兰色已播放部分 */
+            border: 1px solid #777;
+            height: 8px;
+        }
+        """
+
         # 音量控制
         self.volume_slider = QSlider(Qt.Horizontal)
         self.volume_slider.setRange(0, 100)   # 音量范围 0 - 100
         self.volume_slider.setValue(50)       # 默认 50%
         self.volume_slider.valueChanged.connect(self.change_volume)
+        self.volume_slider.setStyleSheet(violet_slider_style)
 
 
         # 播放列表（默认隐藏）
@@ -102,11 +124,13 @@ class FullVideoPlayer(QWidget):
         self.speed_slider.setRange(5, 20)
         self.speed_slider.setValue(10)
         self.speed_slider.valueChanged.connect(self.change_speed)
+        self.speed_slider.setStyleSheet(violet_slider_style)
 
         # 播放进度条
         self.progress_slider = QSlider(Qt.Horizontal)
         self.progress_slider.setRange(0, 1000)
         self.progress_slider.sliderReleased.connect(self.seek_video)
+        self.progress_slider.setStyleSheet(violet_slider_style)
 
         # 布局
         # 控制区按钮布局
