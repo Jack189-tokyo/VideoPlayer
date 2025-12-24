@@ -7,7 +7,7 @@ import math
 import subprocess
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
-    QFileDialog, QSlider, QListWidget
+    QFileDialog, QSlider, QListWidget, QComboBox
 )
 from PyQt5.QtGui import QImage, QPixmap, QPainter, QColor
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer
@@ -19,6 +19,13 @@ class FullVideoPlayer(QWidget):
     position_changed = pyqtSignal(float)
 
     def __init__(self):
+
+        # 格式选择下拉菜单
+        self.format_combo = QComboBox()
+        self.format_combo.addItems(
+            ["视频转码 (MP4)", "音频提取 (MP3)", "音频转换 (MP3)", "音频转换 (AAC)", "音频转换 (WAV)"])
+        self.format_combo.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
+
 
         violet_slider_style = """
         QSlider::groove:horizontal {
@@ -116,6 +123,12 @@ class FullVideoPlayer(QWidget):
         self.convert_audio_btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
         self.convert_audio_btn.clicked.connect(self.handle_audio_conversion)
 
+        # 执行按钮
+        self.convert_btn = QPushButton("开始转换")
+        self.convert_btn.setStyleSheet("background-color: #444; color: white; border: 1px solid #555;")
+        self.convert_btn.clicked.connect(self.handle_conversion)
+
+
         for btn in [self.open_btn, self.play_btn, self.pause_btn, self.screenshot_btn, self.convert_btn]:
             btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
 
@@ -148,8 +161,8 @@ class FullVideoPlayer(QWidget):
         control_layout.addWidget(self.convert_btn)
         control_layout.addWidget(self.extract_audio_btn)
         control_layout.addWidget(self.convert_audio_btn)
-
-
+        control_layout.addWidget(self.format_combo)
+        control_layout.addWidget(self.convert_btn)
 
 
         # 右侧侧边栏布局（包含播放列表和收起按钮）
@@ -406,6 +419,34 @@ class FullVideoPlayer(QWidget):
             print(f"音频已转换完成: {output_path}")
         except Exception as e:
             print("音频转换失败:", e)
+
+    def handle_conversion(self):
+        if self.playlist.count() == 0:
+            print("没有文件可转换")
+            return
+
+        input_path = self.playlist.item(0).text()
+        choice = self.format_combo.currentText()
+
+        if choice == "视频转码 (MP4)":
+            output_path = input_path.rsplit('.', 1)[0] + "_converted.mp4"
+            self.convert_video(input_path, output_path)
+
+        elif choice == "音频提取 (MP3)":
+            output_path = input_path.rsplit('.', 1)[0] + "_audio.mp3"
+            self.extract_audio(input_path, output_path, codec="mp3")
+
+        elif choice == "音频转换 (MP3)":
+            output_path = input_path.rsplit('.', 1)[0] + "_converted_audio.mp3"
+            self.convert_audio(input_path, output_path, codec="mp3")
+
+        elif choice == "音频转换 (AAC)":
+            output_path = input_path.rsplit('.', 1)[0] + "_converted_audio.aac"
+            self.convert_audio(input_path, output_path, codec="aac")
+
+        elif choice == "音频转换 (WAV)":
+            output_path = input_path.rsplit('.', 1)[0] + "_converted_audio.wav"
+            self.convert_audio(input_path, output_path, codec="pcm_s16le")
 
 
 if __name__ == "__main__":
