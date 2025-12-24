@@ -112,6 +112,9 @@ class FullVideoPlayer(QWidget):
         self.extract_audio_btn = QPushButton("提取音频")
         self.extract_audio_btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
         self.extract_audio_btn.clicked.connect(self.handle_extract_audio)
+        self.convert_audio_btn = QPushButton("音频转换")
+        self.convert_audio_btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
+        self.convert_audio_btn.clicked.connect(self.handle_audio_conversion)
 
         for btn in [self.open_btn, self.play_btn, self.pause_btn, self.screenshot_btn, self.convert_btn]:
             btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
@@ -144,6 +147,7 @@ class FullVideoPlayer(QWidget):
         control_layout.addWidget(self.screenshot_btn)
         control_layout.addWidget(self.convert_btn)
         control_layout.addWidget(self.extract_audio_btn)
+        control_layout.addWidget(self.convert_audio_btn)
 
 
 
@@ -327,22 +331,22 @@ class FullVideoPlayer(QWidget):
         output_path = input_path.rsplit('.', 1)[0] + "_converted.mp4"
         self.convert_video(input_path, output_path)
 
-    def convert_video(self, input_path, output_path, codec="libx264"):
+    def convert_video(self, input_path, output_path):
         """
-        使用 FFmpeg 转换视频格式
+        使用 FFmpeg 快速转封装，不重新编码
         """
         cmd = [
             "ffmpeg",
             "-i", input_path,
-            "-c:v", codec,
-            "-c:a", "aac",
+            "-c", "copy",  # 不重新编码，直接拷贝视频和音频流
+            "-y",  # 覆盖输出文件
             output_path
         ]
         try:
-            subprocess.run(cmd, check=True)
-            print(f"视频已转换完成: {output_path}")
-        except subprocess.CalledProcessError as e:
-            print("视频转换失败:", e)
+            subprocess.run(cmd)
+            print(f"视频已快速转封装完成: {output_path}")
+        except Exception as e:
+            print("视频转封装失败:", e)
 
     def change_volume(self):
         if self.player:
@@ -375,6 +379,33 @@ class FullVideoPlayer(QWidget):
             print(f"音频已提取完成: {output_path}")
         except subprocess.CalledProcessError as e:
             print("音频提取失败:", e)
+
+    def handle_audio_conversion(self):
+        if self.playlist.count() == 0:
+            print("没有视频可转换音频")
+            return
+        input_path = self.playlist.item(0).text()
+        # 输出文件名加上 _converted_audio.mp3 后缀
+        output_path = input_path.rsplit('.', 1)[0] + "_converted_audio.mp3"
+        self.convert_audio(input_path, output_path)
+
+    def convert_audio(self, input_path, output_path, codec="mp3"):
+        """
+        使用 FFmpeg 转换音频格式
+        """
+        cmd = [
+            "ffmpeg",
+            "-i", input_path,
+            "-vn",  # 不要视频流
+            "-acodec", codec,  # 音频编码器
+            "-y",  # 覆盖输出文件
+            output_path
+        ]
+        try:
+            subprocess.run(cmd)
+            print(f"音频已转换完成: {output_path}")
+        except Exception as e:
+            print("音频转换失败:", e)
 
 
 if __name__ == "__main__":
