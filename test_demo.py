@@ -4,6 +4,7 @@ import threading
 import time
 import random
 import math
+import subprocess
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout,
     QFileDialog, QSlider, QListWidget
@@ -18,6 +19,13 @@ class FullVideoPlayer(QWidget):
     position_changed = pyqtSignal(float)
 
     def __init__(self):
+
+        # 音量控制
+        self.volume_slider = QSlider(Qt.Horizontal)
+        self.volume_slider.setRange(0, 100)   # 音量范围 0 - 100
+        self.volume_slider.setValue(50)       # 默认 50%
+        self.volume_slider.valueChanged.connect(self.change_volume)
+
 
         # 播放列表（默认隐藏）
         self.playlist = QListWidget()
@@ -78,14 +86,16 @@ class FullVideoPlayer(QWidget):
         self.play_btn = QPushButton("播放")
         self.pause_btn = QPushButton("暂停/恢复")
         self.screenshot_btn = QPushButton("截图")
+        self.convert_btn = QPushButton("格式转换")  # 新增按钮
 
-        for btn in [self.open_btn, self.play_btn, self.pause_btn, self.screenshot_btn]:
+        for btn in [self.open_btn, self.play_btn, self.pause_btn, self.screenshot_btn, self.convert_btn]:
             btn.setStyleSheet("background-color: #222; color: white; border: 1px solid #555;")
 
         self.open_btn.clicked.connect(self.open_file)
         self.play_btn.clicked.connect(self.play_video)
         self.pause_btn.clicked.connect(self.toggle_pause)
         self.screenshot_btn.clicked.connect(self.take_screenshot)
+        self.convert_btn.clicked.connect(self.handle_conversion)  # 绑定转换函数
 
         # 倍速控制
         self.speed_slider = QSlider(Qt.Horizontal)
@@ -105,6 +115,10 @@ class FullVideoPlayer(QWidget):
         control_layout.addWidget(self.play_btn)
         control_layout.addWidget(self.pause_btn)
         control_layout.addWidget(self.screenshot_btn)
+        control_layout.addWidget(self.convert_btn)
+
+
+
 
         # 右侧侧边栏布局（包含播放列表和收起按钮）
         right_layout = QVBoxLayout()
@@ -124,6 +138,8 @@ class FullVideoPlayer(QWidget):
         main_layout.addWidget(self.speed_slider)
         main_layout.addWidget(QLabel("播放进度", self, styleSheet="color:white;"))
         main_layout.addWidget(self.progress_slider)
+        main_layout.addWidget(QLabel("音量控制", self, styleSheet="color:white;"))
+        main_layout.addWidget(self.volume_slider)
 
         # 悬浮流星按钮（默认显示在右下角）
         main_layout.addWidget(self.meteor_btn, alignment=Qt.AlignRight)
@@ -173,19 +189,17 @@ class FullVideoPlayer(QWidget):
             self.start_player(self.playlist.item(0).text())
 
     def start_player(self, file_path):
-        # 如果已有播放器，先安全关闭
         if self.player:
             self.playing = False
             if self.play_thread and self.play_thread.is_alive():
-                self.play_thread.join(timeout=1.0)  # 等待线程退出
+                self.play_thread.join(timeout=1.0)
             self.player.close_player()
             self.player = None
 
-        # 启动新播放器
-        self.player = MediaPlayer(file_path, ff_opts={'paused': False, 'sync': 'video'})
+        # Audio as the sync reference
+        self.player = MediaPlayer(file_path, ff_opts={'paused': False, 'sync': 'audio'})
         self.playing = True
-        self.play_thread = threading.Thread(target=self._play_loop)
-        self.play_thread.daemon = True
+        self.play_thread = threading.Thread(target=self._play_loop, daemon=True)
         self.play_thread.start()
 
     def toggle_pause(self):
@@ -205,16 +219,29 @@ class FullVideoPlayer(QWidget):
     def _play_loop(self):
         while self.playing and self.player:
             frame, val = self.player.get_frame()
-            if frame is None:
-                continue
-            img, t = frame
-            w, h = img.get_size()
-            data = img.to_bytearray()[0]
-            arr = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
-            self.frame_ready.emit(arr)
+
+            # EOF handling
+            if val == 'eof':
+                break
+
+            if frame is not None:
+                img, t = frame
+                w, h = img.get_size()
+                data = img.to_bytearray()[0]
+                arr = np.frombuffer(data, dtype=np.uint8).reshape(h, w, 3)
+                self.frame_ready.emit(arr)
+
+            # Update progress when pts is provided
             if isinstance(val, dict) and 'pts' in val:
                 self.position_changed.emit(val['pts'])
-            time.sleep(0.03 / self.speed)
+
+            # Crucial: pace rendering using ffpyplayer's suggested delay
+            if isinstance(val, float):
+                # val is the sleep time to keep A/V sync; ensure non-negative
+                time.sleep(max(0.0, val))
+            else:
+                # Small fallback delay to avoid a tight loop
+                time.sleep(0.005)
 
     def update_frame(self, arr):
         h, w, _ = arr.shape
@@ -242,8 +269,9 @@ class FullVideoPlayer(QWidget):
             self.player.seek(pos, relative=False)
 
     def change_speed(self):
+        # 只改变视频刷新速度，不影响音频
         self.speed = self.speed_slider.value() / 10.0
-        print("当前倍速:", self.speed)
+        print("当前视频倍速:", self.speed)
 
     def take_screenshot(self):
         pixmap = self.label.pixmap()
@@ -262,6 +290,38 @@ class FullVideoPlayer(QWidget):
             self.playlist.setVisible(True)
             self.collapse_btn.setVisible(True)
             self.meteor_btn.setVisible(False)
+    def handle_conversion(self):
+        if self.playlist.count() == 0:
+            print("没有视频可转换")
+            return
+        input_path = self.playlist.item(0).text()
+        # 输出文件名加上 _converted 后缀
+        output_path = input_path.rsplit('.', 1)[0] + "_converted.mp4"
+        self.convert_video(input_path, output_path)
+
+    def convert_video(self, input_path, output_path, codec="libx264"):
+        """
+        使用 FFmpeg 转换视频格式
+        """
+        cmd = [
+            "ffmpeg",
+            "-i", input_path,
+            "-c:v", codec,
+            "-c:a", "aac",
+            output_path
+        ]
+        try:
+            subprocess.run(cmd, check=True)
+            print(f"视频已转换完成: {output_path}")
+        except subprocess.CalledProcessError as e:
+            print("视频转换失败:", e)
+
+    def change_volume(self):
+        if self.player:
+            volume = self.volume_slider.value() / 100.0   # 转换为 0.0 - 1.0
+            self.player.set_volume(volume)
+            print(f"当前音量: {self.volume_slider.value()}%")
+
 
 
 
